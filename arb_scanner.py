@@ -99,9 +99,10 @@ def get_polymarket_markets(pm_name, pm_date):
     return markets
 
 def get_deribit_options(coin, expiry):
+    path = "/".join(["api", "v2", "public", "get_book_summary_by_currency"])
     try:
-        r = requests.get(f"{DERIBIT_HOST}/get_book_summary_by_currency", params={"currency": coin, "kind": "option"}, timeout=10).json()
-    except Exception as e:
+        r = requests.get(f"https://deribit.com{path}", params={"currency": coin, "kind": "option"}, timeout=10).json()
+
         print(f"Deribit Error {coin}: {e}")
         return {}, 0.0
 

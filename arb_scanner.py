@@ -16,10 +16,9 @@ BYBIT_TAKER_FEE = 0.0002
 ALERT_COOLDOWN_SEC = 1800
 HISTORY_FILE = "sent_alerts.json"
 
-TG_HOST = "https://api." + "telegram.org"
-PM_CLOB = "https://clob." + "polymarket.com"
-PM_GAMMA = "https://gamma-api." + "polymarket.com"
-DERIBIT_HOST = "https://deribit.com"
+TG_HOST = "https://telegram.org"
+PM_CLOB = "https://polymarket.com"
+PM_GAMMA = "https://polymarket.com"
 
 
 def load_history():
@@ -31,19 +30,21 @@ def load_history():
             return {}
     return {}
 
+
 def save_history(history):
     now = time.time()
     cleaned = {k: v for k, v in history.items() if now - v < 86400}
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(cleaned, f, indent=2)
 
+
 def get_target_dates():
     now_utc = datetime.now(timezone.utc)
     dt = now_utc + timedelta(days=1) if now_utc.hour >= 8 else now_utc
     pm_date = f"{dt.strftime('%B').lower()}-{dt.day}-{dt.year}"
-    # Формат дати Deribit: 12DEC26 (без ведучого нуля для чисел 1-9, напр. 5DEC26)
     opt_date = f"{dt.day}{dt.strftime('%b%y').upper()}"
     return pm_date, opt_date
+
 
 def send_telegram(text):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
@@ -56,6 +57,7 @@ def send_telegram(text):
     except Exception as e:
         print(f"Telegram Error: {e}")
 
+
 def get_clob_best_ask(token_id):
     try:
         r = requests.get(f"{PM_CLOB}/book", params={"token_id": token_id}, timeout=5).json()
@@ -66,6 +68,7 @@ def get_clob_best_ask(token_id):
     except Exception:
         pass
     return None
+
 
 def get_polymarket_markets(pm_name, pm_date):
     slug = f"{pm_name}-above-on-{pm_date}"
@@ -98,18 +101,18 @@ def get_polymarket_markets(pm_name, pm_date):
             markets.append({"question": q, "strike": strike, "yes_ask": y_ask, "no_ask": n_ask})
     return markets
 
+
 def get_deribit_options(coin, expiry):
     path = "/".join(["api", "v2", "public", "get_book_summary_by_currency"])
     try:
         r = requests.get(f"https://deribit.com{path}", params={"currency": coin, "kind": "option"}, timeout=10).json()
-
+    except Exception as e:
         print(f"Deribit Error {coin}: {e}")
         return {}, 0.0
 
     calls, spot = {}, 0.0
     for item in r.get("result", []):
         sym = item.get("instrument_name", "")
-        # Приклад інверсного інструменту: BTC-12DEC26-47000-C (ціни в BTC, множимо на spot)
         if not sym.startswith(f"{coin}-{expiry}-") or not sym.endswith("-C"):
             continue
         parts = sym.split("-")
@@ -123,8 +126,10 @@ def get_deribit_options(coin, expiry):
             calls[strike] = {"bid": round(bid_coin * spot, 2), "ask": round(ask_coin * spot, 2)}
     return calls, spot
 
+
 def calc_fee(spot, prem, qty):
     return min(spot * BYBIT_TAKER_FEE * qty, prem * 0.125 * qty)
+
 
 def scan_coin(coin, pm_name, min_qty, decimals, pm_date, opt_date, history):
     pm_markets = get_polymarket_markets(pm_name, pm_date)
@@ -178,6 +183,7 @@ def scan_coin(coin, pm_name, min_qty, decimals, pm_date, opt_date, history):
                             history[key], updated = now, True
     return updated
 
+
 def main():
     pm_d, opt_d = get_target_dates()
     print(f"Scanning {pm_d} vs {opt_d}...")
@@ -186,6 +192,6 @@ def main():
         save_history(hist)
     print("Done.")
 
+
 if __name__ == "__main__":
     main()
-

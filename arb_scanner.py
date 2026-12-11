@@ -19,8 +19,12 @@ HISTORY_FILE = "sent_alerts.json"
 TG_HOST = "https://api." + "telegram.org"
 PM_CLOB = "https://clob." + "polymarket.com"
 PM_GAMMA = "https://gamma-api." + "polymarket.com"
-BYBIT_HOST = "https://api." + "bybit.com"
+BYBIT_HOSTS = ["https://api." + "bybit.com", "https://api." + "bytick.com"]
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "application/json"
+}
 
 def load_history():
     if os.path.exists(HISTORY_FILE):
@@ -31,13 +35,11 @@ def load_history():
             return {}
     return {}
 
-
 def save_history(history):
     now = time.time()
     cleaned = {k: v for k, v in history.items() if now - v < 86400}
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(cleaned, f, indent=2)
-
 
 def get_target_dates():
     now_utc = datetime.now(timezone.utc)
@@ -45,7 +47,6 @@ def get_target_dates():
     pm_date = f"{dt.strftime('%B').lower()}-{dt.day}-{dt.year}"
     bybit_date = dt.strftime("%d%b%y").upper()
     return pm_date, bybit_date
-
 
 def send_telegram(text):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
@@ -58,10 +59,9 @@ def send_telegram(text):
     except Exception as e:
         print(f"Telegram Error: {e}")
 
-
 def get_clob_best_ask(token_id):
     try:
-        r = requests.get(f"{PM_CLOB}/book", params={"token_id": token_id}, timeout=5).json()
+        r = requests.get(f"{PM_CLOB}/book", params={"token_id": token_id}, headers=HEADERS, timeout=5).json()
         asks = r.get("asks", [])
         if asks:
             asks.sort(key=lambda x: float(x["price"]))
@@ -70,11 +70,10 @@ def get_clob_best_ask(token_id):
         pass
     return None
 
-
 def get_polymarket_markets(pm_name, pm_date):
     slug = f"{pm_name}-above-on-{pm_date}"
     try:
-        resp = requests.get(f"{PM_GAMMA}/events", params={"slug": slug}, timeout=10)
+        resp = requests.get(f"{PM_GAMMA}/events", params={"slug": slug}, headers=HEADERS, timeout=10)
         resp.raise_for_status()
         data = resp.json()
     except Exception as e:
@@ -102,15 +101,23 @@ def get_polymarket_markets(pm_name, pm_date):
             markets.append({"question": q, "strike": strike, "yes_ask": y_ask, "no_ask": n_ask})
     return markets
 
-
 def get_bybit_options(coin, expiry):
-    try:
-        resp = requests.get(f"{BYBIT_HOST}/v5/market/tickers", params={"category": "option", "baseCoin": coin}, timeout=10).json()
-    except Exception as e:
-        print(f"Bybit Error {coin}: {e}")
+    data = None
+    for host in BYBIT_HOSTS:
+        try:
+            r = requests.get(f"{host}/v5/market/tickers", params={"category": "option", "baseCoin": coin}, headers=HEADERS, timeout=10)
+            if r.status_code == 200 and r.text.strip().startswith("{"):
+                data = r.json()
+                break
+        except Exception:
+            continue
+
+    if not data:
+        print(f"Bybit Error {coin}: Blocked or empty response")
         return {}, 0.0
+
     calls, spot = {}, 0.0
-    for item in resp.get("result", {}).get("list", []):
+    for item in data.get("result", {}).get("list", []):
         sym = item.get("symbol", "")
         if f"-{expiry}-" not in sym or not sym.endswith("-C-USDT"):
             continue
@@ -121,17 +128,16 @@ def get_bybit_options(coin, expiry):
             calls[strike] = {"bid": bid, "ask": ask}
     return calls, spot
 
-
 def calc_fee(spot, prem, qty):
     return min(spot * BYBIT_TAKER_FEE * qty, prem * 0.125 * qty)
-
 
 def scan_coin(coin, pm_name, min_qty, decimals, pm_date, bybit_date, history):
     pm_markets = get_polymarket_markets(pm_name, pm_date)
     calls, spot = get_bybit_options(coin, bybit_date)
     if not pm_markets or not calls:
-        print(f"[{coin}] No data for {pm_date} / {bybit_date}")
+        print(f"[{coin}] No data: PM={len(pm_markets)} markets, Bybit={len(calls)} strikes")
         return False
+    print(f"[{coin}] OK! Spot=${spot:,.2f} | PM={len(pm_markets)} | Bybit={len(calls)}")
     strikes = sorted(calls.keys())
     updated, now = False, time.time()
     for pm in pm_markets:
@@ -177,7 +183,6 @@ def scan_coin(coin, pm_name, min_qty, decimals, pm_date, bybit_date, history):
                             history[key], updated = now, True
     return updated
 
-
 def main():
     pm_d, bb_d = get_target_dates()
     print(f"Scanning {pm_d} vs {bb_d}...")
@@ -185,7 +190,6 @@ def main():
     if any(scan_coin(c, p, m, d, pm_d, bb_d, hist) for c, p, m, d in COINS):
         save_history(hist)
     print("Done.")
-
 
 if __name__ == "__main__":
     main()

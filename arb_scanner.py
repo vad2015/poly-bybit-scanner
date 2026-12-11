@@ -184,7 +184,6 @@ def main():
     hist = load_history()
     if any(scan_coin(c, p, m, d, pm_d, bb_d, hist) for c, p, m, d in COINS):
         save_history(hist)
-    send_telegram(f"✅ <b>Тест пройдено!</b> Бот підключений і сканує {pm_d} vs {bb_d}.")
     print("Done.")
 
 

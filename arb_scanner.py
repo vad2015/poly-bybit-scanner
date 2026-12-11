@@ -21,6 +21,7 @@ PM_CLOB = "https://clob." + "polymarket.com"
 PM_GAMMA = "https://gamma-api." + "polymarket.com"
 DERIBIT_HOST = "https://deribit.com"
 
+
 def load_history():
     if os.path.exists(HISTORY_FILE):
         try:
